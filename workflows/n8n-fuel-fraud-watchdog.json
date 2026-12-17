@@ -1,0 +1,358 @@
+{
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "0dd7a934-f1aa-4adc-9db4-836ce1dfead1",
+      "name": "Manual test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        1936,
+        832
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "fuel-fraud-swipe",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "bc5fa4c9-cebf-4bb9-b093-34de17b21ed6",
+      "name": "Fuel swipe webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        1936,
+        640
+      ],
+      "webhookId": "fuel-fraud-watchdog-swipe"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "nw-truck",
+              "name": "truck_id",
+              "value": "={{ $json.body.truck_id }}",
+              "type": "string"
+            },
+            {
+              "id": "nw-lat",
+              "name": "swipe_lat",
+              "value": "={{ $json.body.swipe_lat }}",
+              "type": "number"
+            },
+            {
+              "id": "nw-lon",
+              "name": "swipe_lon",
+              "value": "={{ $json.body.swipe_lon }}",
+              "type": "number"
+            },
+            {
+              "id": "nw-card",
+              "name": "card_last4",
+              "value": "={{ $json.body.card_last4 }}",
+              "type": "string"
+            },
+            {
+              "id": "nw-amt",
+              "name": "amount_usd",
+              "value": "={{ $json.body.amount_usd }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "920622de-e8e9-4ab7-956a-1b85456553c6",
+      "name": "Normalize webhook body",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2176,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/webhook/fuel-swipe",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ truck_id: $json.truck_id, swipe_lat: $json.swipe_lat, swipe_lon: $json.swipe_lon, card_last4: $json.card_last4, amount_usd: $json.amount_usd }) }}",
+        "options": {}
+      },
+      "id": "bf6c9f1f-fffb-46a8-b734-32fd10500a37",
+      "name": "Call Watchdog API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2496,
+        736
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fraud-cond",
+              "leftValue": "={{ $json.fraud }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6cecfb9f-f22f-4235-acd6-58b2e0fbb5f4",
+      "name": "If fraud?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2720,
+        736
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sn-short",
+              "name": "snow_short_description",
+              "value": "={{ 'Suspected fuel fraud — truck ' + $json.truck_id }}",
+              "type": "string"
+            },
+            {
+              "id": "sn-desc",
+              "name": "snow_description",
+              "value": "={{ 'distance_km=' + $json.distance_km + ', risk_score=' + $json.risk_score + ', risk_level=' + $json.risk_level + '. ' + $json.reason }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c90c43ed-198b-4c51-9058-e28567f15644",
+      "name": "Build ticket fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2976,
+        592
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "ayushi_c@trigent.com",
+        "toEmail": "fleet-manager@example.com",
+        "subject": "={{ 'Fuel fraud alert — truck ' + $('Call Watchdog API').item.json.truck_id }}",
+        "emailFormat": "text",
+        "text": "={{ $('Call Watchdog API').item.json.reason + '\\nRisk: ' + $('Call Watchdog API').item.json.risk_score + ' (' + $('Call Watchdog API').item.json.risk_level + '), distance_km: ' + $('Call Watchdog API').item.json.distance_km }}",
+        "options": {}
+      },
+      "id": "71a4d779-c095-4369-9a04-1c0c96db4ced",
+      "name": "Email fleet manager",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        3184,
+        592
+      ],
+      "webhookId": "51db32c2-9287-48fc-b7cb-6b0364baeb07",
+      "credentials": {
+        "smtp": {
+          "id": "bx2ygHPjUPdm6KYW",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const assessment = $('Call Watchdog API').first().json;\nreturn { json: { ...assessment, alerts_dispatched: true } };"
+      },
+      "id": "123f35a4-57ff-4bfd-8f81-51c1a8215171",
+      "name": "Webhook response body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3392,
+        592
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "0540b446-113d-43e8-a626-92344dc92f52",
+      "name": "Low risk — no action",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2976,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "demo-truck",
+              "name": "truck_id",
+              "value": "TRK-DEMO-FAR",
+              "type": "string"
+            },
+            {
+              "id": "demo-lat",
+              "name": "swipe_lat",
+              "value": 41.145,
+              "type": "number"
+            },
+            {
+              "id": "demo-lon",
+              "name": "swipe_lon",
+              "value": -74.006,
+              "type": "number"
+            },
+            {
+              "id": "demo-card",
+              "name": "card_last4",
+              "value": "4242",
+              "type": "string"
+            },
+            {
+              "id": "demo-amt",
+              "name": "amount_usd",
+              "value": 250,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6e0bcfa3-7066-4646-88b8-dfa106b2779d",
+      "name": "swipe payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2176,
+        832
+      ]
+    }
+  ],
+  "connections": {
+    "Manual test": {
+      "main": [
+        [
+          {
+            "node": "swipe payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fuel swipe webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize webhook body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize webhook body": {
+      "main": [
+        [
+          {
+            "node": "Call Watchdog API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Watchdog API": {
+      "main": [
+        [
+          {
+            "node": "If fraud?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If fraud?": {
+      "main": [
+        [
+          {
+            "node": "Build ticket fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Low risk — no action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build ticket fields": {
+      "main": [
+        [
+          {
+            "node": "Email fleet manager",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email fleet manager": {
+      "main": [
+        [
+          {
+            "node": "Webhook response body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "swipe payload": {
+      "main": [
+        [
+          {
+            "node": "Call Watchdog API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9ee7be9073a3aaff2f99a9c50a6e3d1504d7bd7e6d411e43cfbd61c42b02d774"
+  }
+}
